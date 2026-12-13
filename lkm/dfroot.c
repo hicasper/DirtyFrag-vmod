@@ -23,7 +23,9 @@ MODULE_DESCRIPTION("DFRoot LKM");
  * (bootstrap binary renamed away) and reports via /dev/dfvrx - a blind
  * write against a guessed member would corrupt the tracepoint. */
 #define DF_VR_MAGIC 0xDFC0FF16DFC0FF16ULL
-volatile unsigned long df_vr_cfg[3] = { DF_VR_MAGIC, 0, 0 };
+/* cfg[3] = write on-disk logs (dmesg/lsmod snapshots + kmsglog follower).
+ * Default 0: no log files at all, in-app log box only. */
+volatile unsigned long df_vr_cfg[4] = { DF_VR_MAGIC, 0, 0, 0 };
 
 
 typedef unsigned long (*kallsyms_lookup_name_t)(const char *name);
@@ -238,17 +240,21 @@ static int __nocfi __init dfroot_init(void)
     static char cmd[1024];
     static char *envp[] = { "PATH=/system/bin", NULL };
     static char *argv[] = { (char *)sh, "-c", cmd, NULL };
-    snprintf(cmd, sizeof(cmd),
-        "touch /dev/dfm0;"
+    /* Log files are opt-in (cfg[3], main-UI switch, default off). With it
+     * off the UMH chain writes no dmesg/lsmod snapshots and never spawns
+     * the kmsglog follower. */
+    static const char log_cmd[] =
         " mkdir -p /data/media/0/Download/DirtyFrag;"
         " dmesg > /data/user_de/0/df.root/files/dmesg1.txt 2>&1;"
         " cp /data/user_de/0/df.root/files/dmesg1.txt /data/media/0/Download/DirtyFrag/ 2>/dev/null;"
         " lsmod > /data/user_de/0/df.root/files/lsmod1.txt 2>&1;"
         " cp /data/user_de/0/df.root/files/lsmod1.txt /data/media/0/Download/DirtyFrag/ 2>/dev/null;"
-        " /data/user_de/0/df.root/kmsglog &"
+        " /data/user_de/0/df.root/kmsglog &";
+    snprintf(cmd, sizeof(cmd),
+        "touch /dev/dfm0;%s"
         "%s"
         " exec %s",
-        vr_marker, bootstrap);
+        READ_ONCE(df_vr_cfg[3]) ? log_cmd : "", vr_marker, bootstrap);
 
     // Symbol finder
     kln_kp = (struct kprobe){ .symbol_name = "kallsyms_lookup_name" };

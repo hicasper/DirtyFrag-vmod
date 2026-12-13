@@ -704,7 +704,7 @@ public class MainActivity extends AppCompatActivity implements IReporter {
                     .getSharedPreferences("dfroot", MODE_PRIVATE)
                     .edit().putBoolean("last_run_success", false).apply();
         }
-        String last = readLastLog();
+        String last = RunLog.enabled(deCtx) ? readLastLog() : "";
         boolean hasLastLog = !last.isEmpty();
         if (hasLastLog) {
             appendLog(zhLine(LOG_HEADER));
@@ -729,6 +729,18 @@ public class MainActivity extends AppCompatActivity implements IReporter {
         binding.switchAdvancedLog.setChecked(advancedLog);
         binding.switchAdvancedLog.setOnCheckedChangeListener(
                 (btn, checked) -> setAdvancedLog(checked));
+
+        // Log-files master switch (default OFF): off = in-app log box only,
+        // nothing is written to disk (RunLog, kmsglog, dmesg/lsmod snapshots).
+        binding.switchLogFiles.setChecked(createDeviceProtectedStorageContext()
+                .getSharedPreferences("dfroot", MODE_PRIVATE)
+                .getBoolean("log_files", false));
+        binding.switchLogFiles.setOnCheckedChangeListener((btn, checked) -> {
+            btn.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            createDeviceProtectedStorageContext()
+                    .getSharedPreferences("dfroot", MODE_PRIVATE)
+                    .edit().putBoolean("log_files", checked).apply();
+        });
         updateLogVisibility();
 
         // Restore the simple status for the current state: rooted device or a

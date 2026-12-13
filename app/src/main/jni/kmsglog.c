@@ -18,6 +18,7 @@
  * dmesg forever and the log file would grow unbounded. Two caps, whichever
  * hits first ends the session: a file-size cap (existing content larger
  * than the cap is rotated away at startup) and a wall-clock lifetime. */
+#include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <stdio.h>
@@ -69,7 +70,12 @@ int main(void)
     if (o < 0) return 0;
 
     long t0 = now_ms();
-    char buf[2048];
+    long last_fsync = t0;
+    int err_streak = 0;
+    /* +1: room for the newline appended below. Records larger than the
+     * buffer make read() fail with EINVAL without advancing the reader
+     * sequence, so keep this comfortably above the printk record size. */
+    char buf[8192 + 1];
     struct pollfd p = { .fd = k, .events = POLLIN };
     for (;;) {
         if (now_ms() - t0 > (long)LIFETIME_S * 1000) {
@@ -81,18 +87,44 @@ int main(void)
         }
         int r = poll(&p, 1, 50);    /* 50ms idle sleep, ms-level wakeups */
         if (r <= 0) continue;
+        /* POLLERR is how /dev/kmsg reports a lapped reader. It is
+         * level-triggered: ignoring revents and retrying read() at once
+         * spins a core in syscalls. Drop the backlog and back off. */
+        if (p.revents & (POLLERR | POLLHUP | POLLNVAL)) {
+            lseek(k, 0, SEEK_END);
+            usleep(100 * 1000);
+            continue;
+        }
+        if (!(p.revents & POLLIN)) continue;
         for (;;) {
-            ssize_t n = read(k, buf, sizeof(buf));
+            ssize_t n = read(k, buf, sizeof(buf) - 1);
             if (n > 0) {
+                err_streak = 0;
                 if (buf[n - 1] != '\n') { buf[n] = '\n'; n++; }
-                ssize_t w = write(o, buf, n);
-                (void)w;
-                fsync(o);           /* per message: survives hard reset */
+                ssize_t off = 0;
+                while (off < n) {
+                    ssize_t w = write(o, buf + off, n - off);
+                    if (w < 0 && errno == EINTR) continue;
+                    if (w <= 0) break;
+                    off += w;
+                }
+                if (off < n) {      /* output broken: stop, don't spin */
+                    unlink(MUTEX);
+                    return 0;
+                }
+                /* fsync per drain batch, not per message: under a log
+                 * flood per-message fsync to emulated storage is what
+                 * makes the reader lag and get lapped in the first place. */
+                long now = now_ms();
+                if (now - last_fsync >= 100) {
+                    fsync(o);
+                    last_fsync = now;
+                }
                 size += n;
                 if (size >= SIZE_CAP) {
                     const char *bye =
                         "kmsglog: size cap reached, stopping\n";
-                    w = write(o, bye, strlen(bye));
+                    ssize_t w = write(o, bye, strlen(bye));
                     (void)w;
                     fsync(o);
                     unlink(MUTEX);  /* let a later run re-arm a follower */
@@ -100,8 +132,30 @@ int main(void)
                 }
                 continue;
             }
+            if (n < 0 && errno == EPIPE) {
+                /* Ring overwrote unread records. Skip to the end instead
+                 * of replaying the backlog, then back off briefly. */
+                const char *note = "kmsglog: reader lapped, skipped backlog\n";
+                ssize_t w = write(o, note, strlen(note));
+                (void)w;
+                size += (long)strlen(note);
+                lseek(k, 0, SEEK_END);
+                usleep(100 * 1000);
+                break;
+            }
+            if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK &&
+                errno != EINTR) {
+                /* Any other persistent read error must not spin either. */
+                if (++err_streak > 10) {
+                    unlink(MUTEX);
+                    return 0;
+                }
+                usleep(100 * 1000);
+            }
             break;                  /* EAGAIN - drained */
         }
+        fsync(o);                   /* batch is on disk before we sleep */
+        last_fsync = now_ms();
     }
     unlink(MUTEX);                  /* let a later run re-arm a follower */
     return 0;

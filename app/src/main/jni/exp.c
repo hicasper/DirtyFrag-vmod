@@ -29,6 +29,7 @@ static uint8_t  g_aes_key[32];
 static uint32_t g_seq = 1;
 static unsigned long long g_vr_off;   /* W1c funcs offset, 0 = stage off */
 static int g_vr_auto;                 /* W1c auto-resolve: ko derives offset from BTF */
+static int g_log_files;               /* write on-disk logs (kmsglog/dmesg snapshots) */
 struct PatchRestore {
     const char *lib;
     uint64_t    tramp_aligned;
@@ -388,23 +389,25 @@ static int patch_ko(void) {
      * the user-supplied funcs offset right after it (df_vr_cfg[1]). The
      * magic sits in a global volatile array, so its image offset is stable
      * regardless of where the loader maps the module. */
-    if (g_vr_off || g_vr_auto) {
+    if (g_vr_off || g_vr_auto || g_log_files) {
         static const unsigned char magic[8] =
             { 0x16, 0xFF, 0xC0, 0xDF, 0x16, 0xFF, 0xC0, 0xDF };
         int done = 0;
-        for (size_t i = 0; i + 24 <= len && !done; i++) {
+        for (size_t i = 0; i + 32 <= len && !done; i++) {
             if (memcmp(buf + i, magic, 8) == 0) {
                 unsigned long long v = g_vr_auto ? 0 : g_vr_off;
                 unsigned long long m = g_vr_auto ? 1 : 0;
                 memcpy(buf + i + 8, &v, 8);   /* cfg[1]: funcs offset */
                 memcpy(buf + i + 16, &m, 8);  /* cfg[2]: auto mode */
+                unsigned long long lf = g_log_files ? 1 : 0;
+                memcpy(buf + i + 24, &lf, 8); /* cfg[3]: log files on/off */
                 printf("vr: cfg patched (%s)\n",
                        g_vr_auto ? "auto-resolve" : "funcs offset provided");
                 done = 1;
             }
         }
         if (!done)
-            printf("vr: WARNING - ko has no vr config slot, W1c skipped\n");
+            printf("vr: WARNING - ko has no config slot, W1c/log gate skipped\n");
     }
 
     printf("patch: %s <- dfroot.ko (%zu bytes)\n", libcxx_ko_target, len);
@@ -550,6 +553,8 @@ static int setup(int argc, char **argv) {
             g_vr_off = strtoull(argv[++i], NULL, 0);  /* dec or 0x hex */
         else if (!strcmp(a, "--vr-auto"))
             g_vr_auto = 1;
+        else if (!strcmp(a, "--log-files"))
+            g_log_files = 1;
         else { usage(argv[0]); return 2; }
     }
     if (!encap_port || !sender_port || !spi || !have_aes) {

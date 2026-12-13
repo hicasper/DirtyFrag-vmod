@@ -49,9 +49,19 @@ public final class RunLog {
 
     private RunLog() {}
 
+    /** Master switch for every on-disk log (main UI, default OFF). When off,
+     *  RunLog writes nothing anywhere; the in-app log box still shows the
+     *  run live. The kernel-side writers (kmsglog, dmesg/lsmod snapshots)
+     *  are gated by the same pref via ExploitRunner -> exp.c -> df_vr_cfg[3]. */
+    public static boolean enabled(Context deCtx) {
+        return deCtx.getSharedPreferences("dfroot", Context.MODE_PRIVATE)
+                .getBoolean("log_files", false);
+    }
+
     /** Idempotent. Rolls last_run.log to last_run_prev.log when the boot
      *  count changed (a crash-reboot happened since the last write). */
     public static synchronized void init(Context deCtx) {
+        if (!enabled(deCtx)) return;
         if (inited) return;
         inited = true;
         File f = new File(deCtx.getFilesDir(), DE_FILE);
@@ -70,6 +80,7 @@ public final class RunLog {
 
     /** The authoritative append. Raw lines, synchronized, fsynced. */
     public static synchronized void append(Context deCtx, String msg) {
+        if (!enabled(deCtx)) return;
         try (FileOutputStream out = new FileOutputStream(
                 new File(deCtx.getFilesDir(), DE_FILE), true)) {
             out.write(msg.getBytes(StandardCharsets.UTF_8));
@@ -83,6 +94,7 @@ public final class RunLog {
 
     /** Explicit roll (new run started in-app). */
     public static synchronized void roll(Context deCtx) {
+        if (!enabled(deCtx)) return;
         File f = new File(deCtx.getFilesDir(), DE_FILE);
         if (!f.exists()) return;
         File prev = new File(deCtx.getFilesDir(), PREV_FILE);
@@ -101,6 +113,7 @@ public final class RunLog {
     /** Push DE content that missed the mirror (direct-boot window) to
      *  Downloads. Safe to call anytime; cheap no-op when nothing is pending. */
     public static synchronized void flushExternal(Context deCtx) {
+        if (!enabled(deCtx)) return;
         if (!externalPending) return;
         externalPending = false;
         StringBuilder sb = new StringBuilder();
