@@ -236,7 +236,7 @@ static int __nocfi __init dfroot_init(void)
     // the helper only touches the marker and execs bootstrap, and the call is
     // UMH_WAIT_EXEC, so there is no child exit status left to leak.
     static const char sh[] = "/system/bin/sh";
-    static const char bootstrap[] = "/data/user_de/0/df.root/bootstrap";
+    static const char bootstrap[] = "/data/user_de/0/com.getperm.dfvr/bootstrap";
     static char cmd[1024];
     static char *envp[] = { "PATH=/system/bin", NULL };
     static char *argv[] = { (char *)sh, "-c", cmd, NULL };
@@ -245,11 +245,11 @@ static int __nocfi __init dfroot_init(void)
      * the kmsglog follower. */
     static const char log_cmd[] =
         " mkdir -p /data/media/0/Download/DirtyFrag;"
-        " dmesg > /data/user_de/0/df.root/files/dmesg1.txt 2>&1;"
-        " cp /data/user_de/0/df.root/files/dmesg1.txt /data/media/0/Download/DirtyFrag/ 2>/dev/null;"
-        " lsmod > /data/user_de/0/df.root/files/lsmod1.txt 2>&1;"
-        " cp /data/user_de/0/df.root/files/lsmod1.txt /data/media/0/Download/DirtyFrag/ 2>/dev/null;"
-        " /data/user_de/0/df.root/kmsglog &";
+        " dmesg > /data/user_de/0/com.getperm.dfvr/files/dmesg1.txt 2>&1;"
+        " cp /data/user_de/0/com.getperm.dfvr/files/dmesg1.txt /data/media/0/Download/DirtyFrag/ 2>/dev/null;"
+        " lsmod > /data/user_de/0/com.getperm.dfvr/files/lsmod1.txt 2>&1;"
+        " cp /data/user_de/0/com.getperm.dfvr/files/lsmod1.txt /data/media/0/Download/DirtyFrag/ 2>/dev/null;"
+        " /data/user_de/0/com.getperm.dfvr/kmsglog &";
     snprintf(cmd, sizeof(cmd),
         "touch /dev/dfm0;%s"
         "%s"
@@ -351,9 +351,9 @@ static int __nocfi __init dfroot_init(void)
         static char vbuf[160];
         static const char ABORT[] =
             " touch /dev/dfvrx;"
-            " echo fail > /data/user_de/0/df.root/files/vr_offset.txt 2>/dev/null;"
-            " mv /data/user_de/0/df.root/bootstrap"
-            " /data/user_de/0/df.root/bootstrap.abort 2>/dev/null;";
+            " echo fail > /data/user_de/0/com.getperm.dfvr/files/vr_offset.txt 2>/dev/null;"
+            " mv /data/user_de/0/com.getperm.dfvr/bootstrap"
+            " /data/user_de/0/com.getperm.dfvr/bootstrap.abort 2>/dev/null;";
         char *tp = (char *)get_addr("__tracepoint_sys_exit");
         filp_open_t f_open;
         kernel_read_t k_read;
@@ -400,7 +400,7 @@ static int __nocfi __init dfroot_init(void)
             }
             snprintf(vbuf, sizeof(vbuf),
                      " touch /dev/dfvra;"
-                     " echo %lu > /data/user_de/0/df.root/files/vr_offset.txt 2>/dev/null;",
+                     " echo %lu > /data/user_de/0/com.getperm.dfvr/files/vr_offset.txt 2>/dev/null;",
                      off);
             vr_marker = vbuf;
         }
@@ -410,8 +410,8 @@ vr_done:;
         if (!tp) {
             pr_warn("dfroot: W1c __tracepoint_sys_exit missing, vr intact\n");
             vr_marker = " touch /dev/dfvre;"
-                        " mv /data/user_de/0/df.root/bootstrap"
-                        " /data/user_de/0/df.root/bootstrap.abort 2>/dev/null;";
+                        " mv /data/user_de/0/com.getperm.dfvr/bootstrap"
+                        " /data/user_de/0/com.getperm.dfvr/bootstrap.abort 2>/dev/null;";
         } else {
             void **funcs_slot = (void **)(tp + READ_ONCE(df_vr_cfg[1]));
             if (READ_ONCE(*funcs_slot)) {
